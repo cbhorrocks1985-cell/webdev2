@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spider-Man</title>
+    <link rel="stylesheet" href="fromscratch.css">
+</head>
+<body id="top">
+    <header class="page-header">
+        <nav class="header-links" aria-label="Page navigation">
+            <a href="index.html">Home</a>
+            <a href="webapp.html">Turtle Tunnel</a>
+        </nav>
+        <h1>Spider-Man, my favorite super hero</h1>
+    </header>
+    <main class="facts">
+        <div class="facts-layout">
+            <section class="facts-copy">
+                <h2>Spider-Facts!</h2>
+                <ul>
+                    <li>The most recent Spider-Man film, Spider-Man: Brand New Day, is the highest grossing domestic film of all time</li>
+                    <li>The iconic Web-Head has been portrayed by 3 actors in live action
+                        <ol>
+                            <li>Tobey Maguire</li>
+                            <li>Andrew Garfield</li>
+                            <li>Tom Holland</li>
+                        </ol>
+                    </li>
+                    <li>Debuted in "Amazing Fantasy" #15 in 1962</li>
+                </ul>
+            </section>
+            <div class="image-container">
+                <img class="spider-man-image" src="assets/img/spider-man.jpg" alt="Spider-Man surrounded by characters from his comic books">
+            </div>
+        </div>
+        <section class="tableau-section" aria-labelledby="tableau-title">
+            <h2 id="tableau-title">Spider-Man Movies Dashboard</h2>
+            <div class="tableau-container">
+                <tableau-viz
+                    src="https://public.tableau.com/views/Spider-ManMovies/Dashboard"
+                    toolbar="bottom"
+                    hide-tabs
+                    width="100%"
+                    height="800">
+                </tableau-viz>
+            </div>
+        </section>
+        <section class="trailer" aria-labelledby="trailer-title">
+            <h2 id="trailer-title">Trailer for the next Spider-Man film</h2>
+            <div class="video-container">
+                <iframe src="https://www.youtube-nocookie.com/embed/62bIsvRcPv0" title="Spider-Man: Brand New Day trailer" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+            </div>
+        </section>
+        <p class="back-to-top"><a href="#top">Back to top</a></p>
+    </main>
+    <script type="module" src="https://public.tableau.com/javascripts/api/tableau.embedding.3.latest.min.js"></script>
+</body>
+</html>

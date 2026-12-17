@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Turtle Tunnel</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #101c25; color: #f4f3df; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 18px; }
+    .home-link { position: fixed; top: 14px; left: 16px; z-index: 2; color: #f4f3df; text-decoration: none; font-weight: 700; }
+    .home-link:hover, .home-link:focus { color: #b7e36a; text-decoration: underline; }
+    .game { width: min(100%, 900px); }
+    header { display: flex; justify-content: space-between; align-items: end; gap: 16px; padding: 0 4px 12px; }
+    h1 { margin: 0; font-size: clamp(1.45rem, 4vw, 2rem); letter-spacing: -.04em; }
+    .hint { margin: 4px 0 0; color: #a9bdc5; font-size: .9rem; }
+    .distance { flex: 0 0 auto; padding: 8px 13px; border: 1px solid #49616b; border-radius: 12px; background: #1c303a; font-weight: 750; }
+    .distance span { color: #a9bdc5; font-weight: 500; }
+    .screen { position: relative; overflow: hidden; border: 2px solid #49616b; border-radius: 18px; background: #132630; box-shadow: 0 20px 60px #0006; }
+    canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; image-rendering: pixelated; image-rendering: crisp-edges; }
+    .overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: #0b1720b8; text-align: center; }
+    .overlay[hidden] { display: none; }
+    .panel { max-width: 440px; padding: 26px; border: 1px solid #58727b; border-radius: 18px; background: #1a3039f2; box-shadow: 0 12px 40px #0005; }
+    .panel h2 { margin: 0 0 8px; font-size: clamp(1.5rem, 5vw, 2.25rem); }
+    .panel p { margin: 0 0 18px; color: #c0d0d0; }
+    button { font: inherit; touch-action: manipulation; }
+    .start { padding: 11px 22px; border: 0; border-radius: 11px; background: #b7e36a; color: #1d3024; font-weight: 800; cursor: pointer; }
+    .start:hover { background: #c9f280; }
+    .touch { display: none; justify-content: space-between; gap: 14px; padding: 12px 4px 0; }
+    .touch-group { display: flex; gap: 10px; }
+    .touch button { width: 64px; height: 52px; border: 1px solid #49616b; border-radius: 13px; background: #1c303a; color: #f4f3df; font-size: 1.35rem; font-weight: 800; }
+    .touch button:active { background: #36515a; transform: translateY(1px); }
+    @media (pointer: coarse) { .touch { display: flex; } }
+    @media (max-width: 520px) { body { padding: 10px; align-content: center; } header { align-items: center; } .hint { max-width: 235px; font-size: .78rem; } .distance { padding: 7px 9px; font-size: .85rem; } .screen { border-radius: 12px; } .panel { padding: 20px; } }
+  </style>
+</head>
+<body>
+  <a class="home-link" href="index.html">← Home</a>
+  <main class="game">
+    <header>
+      <div><h1>🐢 Turtle Tunnel</h1><p class="hint">Run and jump across the sewer platforms!</p></div>
+      <div class="distance" aria-live="polite">🍕 <span id="pizza-count">0</span>/15 &nbsp;·&nbsp; <span id="distance">0</span> m</div>
+    </header>
+    <div class="screen">
+  <canvas id="game" width="320" height="180" aria-label="A turtle platform game in a sewer"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="panel"><h2 id="overlay-title">Ready, little turtle?</h2><p id="overlay-copy">Jump from platform to platform and see how far you can get. Don’t fall into the sewer water!</p><button class="start" id="start">Start hopping</button></div>
+      </div>
+    </div>
+    <div class="touch" aria-label="Touch controls">
+      <div class="touch-group"><button data-key="ArrowLeft" aria-label="Move left">◀</button><button data-key="ArrowRight" aria-label="Move right">▶</button></div>
+      <div class="touch-group"><button data-key="Space" aria-label="Jump">⬆</button></div>
+    </div>
+  </main>
+  <script>
+    (() => {
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const overlay = document.getElementById('overlay');
+      const title = document.getElementById('overlay-title');
+      const copy = document.getElementById('overlay-copy');
+      const startButton = document.getElementById('start');
+      const distanceLabel = document.getElementById('distance');
+      const LOGICAL_W = 960, LOGICAL_H = 540;
+      const W = LOGICAL_W, H = LOGICAL_H;
+      ctx.scale(canvas.width / W, canvas.height / H);
+      ctx.imageSmoothingEnabled = false;
+      const keys = new Set();
+      let player, platforms, rats, slices, ratTimer, cameraX, distance, pizzaCount, running, lastTime = 0, particles = [];
+      const gravity = 1750;
+
+      function newGame() {
+        player = { x: 100, y: 360, vx: 0, vy: 0, w: 48, h: 42, grounded: false, face: 1, run: 0 };
+        platforms = [{ x: 0, y: 425, w: 320, h: 34 }, { x: 390, y: 375, w: 150, h: 28 }, { x: 600, y: 320, w: 145, h: 28 }, { x: 810, y: 375, w: 170, h: 28 }, { x: 1050, y: 330, w: 150, h: 28 }];
+        slices = platforms.slice(1).map(p => ({ x: p.x + p.w / 2, y: p.y - 30, bob: Math.random() * Math.PI * 2, taken: false }));
+        rats = []; ratTimer = 1.5; cameraX = 0; distance = 0; pizzaCount = 0; particles = [];
+        distanceLabel.textContent = '0';
+        document.getElementById('pizza-count').textContent = '0';
+      }
+
+      function addPlatforms() {
+        let right = Math.max(...platforms.map(p => p.x + p.w));
+        while (right < cameraX + W + 300) {
+          const gap = 65 + Math.random() * 60;
+          const width = 125 + Math.random() * 85;
+          const y = Math.max(260, Math.min(420, platforms[platforms.length - 1].y + (Math.random() * 150 - 75)));
+          const platform = { x: right + gap, y, w: width, h: 28 };
+          platforms.push(platform);
+          slices.push({ x: platform.x + platform.w * (.3 + Math.random() * .4), y: platform.y - 30, bob: Math.random() * Math.PI * 2, taken: false });
+          right += gap + width;
+        }
+        platforms = platforms.filter(p => p.x + p.w > cameraX - 200);
+      }
+
+      function jump() {
+        if (running && player.grounded) { player.vy = -680; player.grounded = false; puff(player.x + player.w / 2, player.y + player.h); }
+      }
+
+      function puff(x, y) {
+        for (let i = 0; i < 6; i++) particles.push({ x, y, vx: (Math.random() - .5) * 100, vy: -Math.random() * 90, life: .35 });
+      }
+
+      function endGame(won = false) {
+        running = false;
+        title.textContent = won ? 'You got all the pizza! 🍕' : 'Sploosh! Game over';
+        copy.textContent = won ? `You collected 15 slices and made it ${distance} meters through the tunnel. Amazing hopping!` : `You collected ${pizzaCount} of 15 slices and made it ${distance} meters. Ready for another hop?`;
+        startButton.textContent = 'Play again';
+        overlay.hidden = false;
+      }
+
+      function update(dt) {
+        if (!running) return;
+        const dir = (keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyA') ? 1 : 0);
+        if (dir) { player.face = dir; player.vx += dir * 1600 * dt; }
+        else player.vx *= Math.pow(.0007, dt);
+        player.vx = Math.max(-310, Math.min(390, player.vx));
+        player.vy += gravity * dt;
+        const previousBottom = player.y + player.h;
+        player.x += player.vx * dt;
+        player.y += player.vy * dt;
+        player.grounded = false;
+        if (player.vy >= 0) {
+          for (const p of platforms) {
+            const overlaps = player.x + player.w - 7 > p.x && player.x + 7 < p.x + p.w;
+            if (overlaps && previousBottom <= p.y && player.y + player.h >= p.y) {
+              player.y = p.y - player.h; player.vy = 0; player.grounded = true;
+            }
+          }
+        }
+        player.run += Math.abs(player.vx) * dt * .05;
+        cameraX = Math.max(cameraX, player.x - 250);
+        distance = Math.max(0, Math.floor((player.x - 100) / 10));
+        distanceLabel.textContent = distance;
+        addPlatforms();
+        for (const slice of slices) {
+          if (!slice.taken && Math.abs(player.x + player.w / 2 - slice.x) < 37 && Math.abs(player.y + player.h / 2 - (slice.y + Math.sin(performance.now() / 220 + slice.bob) * 5)) < 38) {
+            slice.taken = true;
+            pizzaCount++;
+            document.getElementById('pizza-count').textContent = pizzaCount;
+            puff(slice.x, slice.y);
+            if (pizzaCount >= 15) { endGame(true); return; }
+          }
+        }
+        slices = slices.filter(slice => !slice.taken && slice.x > cameraX - 100);
+        ratTimer -= dt;
+        if (ratTimer <= 0) {
+          // Pick a platform gap ahead and let a huge rat fill it, with only its head above water.
+          const gaps = [];
+          for (let i = 0; i < platforms.length - 1; i++) {
+            const leftEdge = platforms[i].x + platforms[i].w;
+            const gapWidth = platforms[i + 1].x - leftEdge;
+            if (leftEdge > cameraX + 300 && leftEdge < cameraX + W + 500 && gapWidth >= 58 && gapWidth <= 190 && !rats.some(r => Math.abs(r.x - leftEdge) < 220)) {
+              gaps.push({ x: leftEdge, w: gapWidth });
+            }
+          }
+          if (gaps.length) {
+            const gap = gaps[Math.floor(Math.random() * gaps.length)];
+            rats.push({ x: gap.x, y: 472, w: gap.w, h: 48, state: 'rising', hold: 1.1 + Math.random() * .8, speed: 600 });
+            ratTimer = 2.4 + Math.random() * 2.2;
+          } else ratTimer = .6;
+        }
+        for (const rat of rats) {
+          // A broad rat pillar shoots out, blocks the gap briefly, then sinks back down.
+          if (rat.state === 'rising') {
+            rat.y -= rat.speed * dt;
+            if (rat.y <= 285) { rat.y = 285; rat.state = 'holding'; }
+          } else if (rat.state === 'holding') {
+            rat.hold -= dt;
+            if (rat.hold <= 0) rat.state = 'sinking';
+          } else rat.y += rat.speed * dt;
+          const targetX = player.x + player.w / 2 - rat.w / 2;
+          rat.x += Math.max(-1, Math.min(1, targetX - rat.x)) * 115 * dt;
+          const hit = rat.y < 472 && player.x + 9 < rat.x + rat.w - 6 && player.x + player.w - 9 > rat.x + 6 && player.y + player.h - 5 > rat.y + 5;
+          if (hit) { endGame(); break; }
+        }
+        rats = rats.filter(rat => !(rat.state === 'sinking' && rat.y >= 472) && rat.x + rat.w > cameraX - 100);
+        particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; });
+        particles = particles.filter(p => p.life > 0);
+        if (player.y > H + 90 || player.x < cameraX - 80) endGame();
+      }
+
+      function drawBackground() {
+        const sky = ctx.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, '#18333d'); sky.addColorStop(.65, '#24434a'); sky.addColorStop(1, '#172f36');
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+        // Curved brick sewer walls
+        ctx.fillStyle = '#10252d'; ctx.fillRect(0, 0, W, 120);
+        for (let row = 0; row < 4; row++) {
+          const offset = row % 2 ? 48 : 0;
+          for (let x = -80 - ((cameraX * .18) % 96) + offset; x < W + 96; x += 96) {
+            ctx.strokeStyle = '#31515a'; ctx.lineWidth = 3;
+            ctx.strokeRect(x, 18 + row * 27, 92, 24);
+          }
+        }
+        // Wall lamps and warm pools of light
+        for (let x = 100 - ((cameraX * .25) % 340); x < W + 50; x += 340) {
+          const glow = ctx.createRadialGradient(x, 157, 3, x, 157, 110);
+          glow.addColorStop(0, '#f8d88930'); glow.addColorStop(1, '#f8d88900');
+          ctx.fillStyle = glow; ctx.fillRect(x - 110, 80, 220, 220);
+          ctx.fillStyle = '#f4d58a'; ctx.beginPath(); ctx.arc(x, 133, 8, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#a57a43'; ctx.fillRect(x - 5, 118, 10, 5);
+        }
+        // Far pipes
+        ctx.strokeStyle = '#45616a'; ctx.lineWidth = 14;
+        ctx.beginPath(); ctx.moveTo(0, 260); ctx.lineTo(W, 260); ctx.stroke();
+        ctx.strokeStyle = '#739099'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(0, 252); ctx.lineTo(W, 252); ctx.stroke();
+        // Sewer water
+        const waterY = 476;
+        ctx.fillStyle = '#0b6670'; ctx.fillRect(0, waterY, W, H - waterY);
+        ctx.fillStyle = '#36a4a0';
+        for (let x = -30 - ((cameraX * .65) % 65); x < W + 50; x += 65) {
+          ctx.beginPath(); ctx.ellipse(x, waterY + 7 + Math.sin((x + performance.now() * .05) * .03) * 3, 25, 3, 0, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      function drawPlatform(p) {
+        const x = p.x - cameraX;
+        ctx.fillStyle = '#59645a'; ctx.fillRect(x, p.y, p.w, p.h);
+        ctx.fillStyle = '#a9b19a'; ctx.fillRect(x, p.y, p.w, 7);
+        ctx.fillStyle = '#323e3c';
+        for (let bx = x + 12; bx < x + p.w - 8; bx += 42) {
+          ctx.fillRect(bx, p.y + 11, 30, 3); ctx.fillRect(bx + 18, p.y + 19, 3, 9);
+        }
+        // moss along platform edges
+        ctx.fillStyle = '#7da65a';
+        for (let mx = x + 4; mx < x + p.w - 4; mx += 17) {
+          ctx.beginPath(); ctx.arc(mx, p.y + 1, 4, Math.PI, 0); ctx.fill();
+        }
+      }
+
+      function drawTurtle() {
+        const x = player.x - cameraX, y = player.y;
+        ctx.save();
+        if (player.face < 0) { ctx.translate(x + player.w, 0); ctx.scale(-1, 1); } else ctx.translate(x, 0);
+        // little feet
+        const step = player.grounded && Math.abs(player.vx) > 30 ? Math.sin(player.run) * 4 : 0;
+        ctx.fillStyle = '#69a85c';
+        ctx.beginPath(); ctx.ellipse(11, y + 36 + step, 7, 5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(31, y + 36 - step, 7, 5, 0, 0, Math.PI * 2); ctx.fill();
+        // shell
+        ctx.fillStyle = '#a66c43'; ctx.strokeStyle = '#583e32'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(22, y + 25, 19, 15, -.08, Math.PI, Math.PI * 2); ctx.lineTo(41, y + 27); ctx.quadraticCurveTo(23, y + 43, 4, y + 27); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = '#d19b61'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(22, y + 12); ctx.lineTo(22, y + 37); ctx.moveTo(8, y + 20); ctx.lineTo(36, y + 20); ctx.stroke();
+        // head
+        ctx.fillStyle = '#82c96e'; ctx.strokeStyle = '#3e7850'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.ellipse(42, y + 19, 13, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // cheek and eye
+        ctx.fillStyle = '#f39a86'; ctx.beginPath(); ctx.ellipse(47, y + 25, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(45, y + 15, 4.5, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#21352c'; ctx.beginPath(); ctx.arc(47, y + 16, 2.3, 0, Math.PI * 2); ctx.fill();
+        // smile
+        ctx.strokeStyle = '#315f43'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(49, y + 21, 4, .2, 1.5); ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawRat(rat) {
+        const x = Math.round(rat.x - cameraX), y = Math.round(rat.y), w = Math.round(rat.w), bottom = 476;
+        // The rat's huge body forms a pillar from its head down into the sewer.
+        ctx.fillStyle = '#626b72'; ctx.fillRect(x, y + 28, w, bottom - y - 28);
+        ctx.fillStyle = '#79838a';
+        for (let py = y + 34; py < bottom - 6; py += 18) {
+          ctx.fillRect(x + 7, py, Math.max(5, w * .12), 6);
+          ctx.fillRect(x + w - Math.max(12, w * .2), py + 7, Math.max(5, w * .12), 6);
+        }
+        // Oversized rat head sits on the top of the rising pillar.
+        ctx.fillStyle = '#9da4a6'; ctx.fillRect(x + 8, y + 9, w - 16, 28);
+        ctx.fillStyle = '#bd8588'; ctx.fillRect(x + 8, y + 2, Math.max(12, w * .22), 15); ctx.fillRect(x + w - Math.max(20, w * .30), y + 2, Math.max(12, w * .22), 15);
+        ctx.fillStyle = '#626b72'; ctx.fillRect(x + 12, y + 5, Math.max(6, w * .15), 8); ctx.fillRect(x + w - Math.max(18, w * .23), y + 5, Math.max(6, w * .15), 8);
+        ctx.fillStyle = '#fff0c9'; ctx.fillRect(x + w * .31, y + 15, Math.max(9, w * .12), 11); ctx.fillRect(x + w * .58, y + 15, Math.max(9, w * .12), 11);
+        ctx.fillStyle = '#252d32'; ctx.fillRect(x + w * .35, y + 18, Math.max(4, w * .045), 6); ctx.fillRect(x + w * .62, y + 18, Math.max(4, w * .045), 6);
+        ctx.fillStyle = '#e2d1b7'; ctx.fillRect(x + w * .39, y + 29, w * .25, 10);
+        ctx.fillStyle = '#d58d91'; ctx.fillRect(x + w * .47, y + 26, w * .1, 7);
+        ctx.fillStyle = '#fff4dc'; ctx.fillRect(x + w * .44, y + 36, Math.max(5, w * .04), 6); ctx.fillRect(x + w * .54, y + 36, Math.max(5, w * .04), 6);
+      }
+
+      function drawPizza(slice) {
+        const x = Math.round(slice.x - cameraX), y = Math.round(slice.y + Math.sin(performance.now() / 220 + slice.bob) * 5);
+        ctx.fillStyle = '#633c25';
+        ctx.beginPath(); ctx.moveTo(x - 13, y - 10); ctx.lineTo(x + 14, y - 10); ctx.lineTo(x, y + 13); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#f5c85b';
+        ctx.beginPath(); ctx.moveTo(x - 10, y - 9); ctx.lineTo(x + 11, y - 9); ctx.lineTo(x, y + 10); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#d84f3e';
+        ctx.fillRect(x - 5, y - 7, 5, 4); ctx.fillRect(x + 2, y - 4, 5, 4); ctx.fillRect(x - 2, y + 1, 4, 4);
+      }
+
+      function draw() {
+        drawBackground();
+        platforms.forEach(drawPlatform);
+        slices.forEach(drawPizza);
+        // Keep the submerged part hidden below the sewer's surface.
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, 476); ctx.clip();
+        rats.forEach(drawRat);
+        ctx.restore();
+        particles.forEach(p => { ctx.globalAlpha = Math.max(0, p.life / .35); ctx.fillStyle = '#c5d69c'; ctx.beginPath(); ctx.arc(p.x - cameraX, p.y, 3, 0, Math.PI * 2); ctx.fill(); });
+        ctx.globalAlpha = 1;
+        if (player) drawTurtle();
+        // subtle vignette
+        const vignette = ctx.createRadialGradient(W / 2, H / 2, 150, W / 2, H / 2, 620);
+        vignette.addColorStop(0, '#00000000'); vignette.addColorStop(1, '#07131a55');
+        ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H);
+      }
+
+      function frame(time) {
+        const dt = Math.min((time - lastTime) / 1000 || 0, .032); lastTime = time;
+        update(dt); draw(); requestAnimationFrame(frame);
+      }
+      function begin() { newGame(); running = true; overlay.hidden = true; lastTime = performance.now(); }
+      startButton.addEventListener('click', begin);
+      window.addEventListener('keydown', e => {
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space'].includes(e.code)) e.preventDefault();
+        keys.add(e.code);
+        if (['Space', 'ArrowUp', 'KeyW'].includes(e.code) && !e.repeat) jump();
+        if (!running && e.code === 'Enter') begin();
+      });
+      window.addEventListener('keyup', e => keys.delete(e.code));
+      document.querySelectorAll('.touch button').forEach(button => {
+        const key = button.dataset.key;
+        button.addEventListener('pointerdown', e => { e.preventDefault(); keys.add(key); if (key === 'Space') jump(); });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(type => button.addEventListener(type, () => keys.delete(key)));
+      });
+      newGame(); draw(); requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
